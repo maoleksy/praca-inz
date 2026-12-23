@@ -51,6 +51,10 @@ class CartAuthError(CartError):
     pass
 
 
+class CartUnavailableError(CartError):
+    """BestSecret odpowiedział OK, ale nic nie dodał (np. rozmiar wyprzedany)."""
+
+
 def _ensure_table(cursor):
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS bestsecret_cart_auth (
@@ -230,8 +234,11 @@ def add_to_cart(variant_code, product_url):
 
     info = ((body["data"]["addToCart"] or {}).get("informationFromUpdate")) or []
     if info:
-        # Np. limit sztuk albo częściowe dodanie: zapisujemy, ale to nie błąd.
+        # BFF zwraca 200 + addToCart także wtedy, gdy NIC nie dodał (np. rozmiar
+        # właśnie wyprzedany): powód jest tylko w informationFromUpdate.
         print(f"[BESTSECRET CART] {variant_code}: {info}")
+        messages = "; ".join(str(i.get("content") or i) for i in info if i)
+        raise CartUnavailableError(messages or "BestSecret nie dodał produktu do koszyka")
     return None
 
 
@@ -252,7 +259,8 @@ def try_add_to_cart(variant_code, product_url, notify_errors=True):
         _update(last_result=f"{time.strftime('%Y-%m-%d %H:%M')} {variant_code}: {result[1]}"[:300])
     except Exception:
         pass
-    if error is not None and notify_errors:
+    # "Wyprzedany" przy ATC to nie awaria (ktoś był szybszy): bez alertu o błędzie.
+    if error is not None and notify_errors and not isinstance(error, CartUnavailableError):
         from services.notifier import send_error_alert
         send_error_alert(f"BestSecret ATC {variant_code}", error)
     return result

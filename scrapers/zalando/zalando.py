@@ -136,9 +136,15 @@ class ZalandoScraper:
         category = product["silhouette"]
         gender = product["navigationTargetGroup"]
 
+        # Galeria bywa zaczynana filmem (video01.ztat.net/....m3u8) - <img> i
+        # embed na Discordzie go nie pokażą, więc bierzemy tylko zdjęcia.
         images = []
         for img in product.get("fullScreenGalleryMedia", []):
-            images.append(img["media"]["uri"])
+            uri = ((img or {}).get("media") or {}).get("uri") or ""
+            low = uri.lower().split("?")[0]
+            if not uri or "video" in low or low.endswith((".m3u8", ".mp4", ".webm", ".mpd")):
+                continue
+            images.append(uri)
 
         size_map = {}
 

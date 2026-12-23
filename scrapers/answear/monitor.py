@@ -1,4 +1,6 @@
 # scrapers/answear/monitor.py
+import requests
+
 from scrapers.answear.answear import AnswearScraper
 from services import health
 from services.notifier import send_product_alert, send_error_alert
@@ -45,6 +47,32 @@ def monitor_from_db(return_data=False):
 
         try:
             states = scraper.check_sizes()
+        except requests.HTTPError as e:
+            if e.response is None or e.response.status_code != 404:
+                print(f"[ERROR] API error for product {product_id}: {e}")
+                send_error_alert(f"Answear produkt {product_id}", e)
+                failed += 1
+                last_error = e
+                continue
+            # 404 = produkt zdjety z Answear: to stan, nie blad (bez alertu co 10 min)
+            cur3 = conn.cursor()
+            cur3.execute(
+                "UPDATE sizes SET last_status='GONE' WHERE product_id=%s",
+                (p["id"],)
+            )
+            conn.commit()
+            cur3.close()
+            for s in sizes:
+                output.append({
+                    "product_id": product_id,
+                    "name": p.get("name") or str(product_id),
+                    "size": s["size"],
+                    "availability": "GONE",
+                    "readable": label("GONE"),
+                    "url": f"https://answear.com/p/{product_id}",
+                    "image_url": None,
+                })
+            continue
         except Exception as e:
             print(f"[ERROR] API error for product {product_id}: {e}")
             send_error_alert(f"Answear produkt {product_id}", e)
